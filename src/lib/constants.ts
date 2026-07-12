@@ -2,15 +2,28 @@
 
 export const SCENE_BACKGROUND_COLOR = "#0A0A1A";
 
+/** Globe geometry — declared before CAMERA_CONFIG/orbit tuning below since
+ *  both are now derived from this radius rather than picked independently. */
+export const GLOBE_RADIUS = 1.6;
+
+// How far the atmosphere shell extends beyond the core surface, in world
+// units (not a multiplier) — the single source of truth CAMERA_CONFIG's
+// distance, ORBIT_MIN_DISTANCE, and Atmosphere.tsx's mesh scale all derive
+// from, so "the shell's radius" only needs to change in one place.
+export const ATMOSPHERE_THICKNESS = 0.07;
+
 export const CAMERA_CONFIG = {
   fov: 45,
   near: 0.1,
   far: 100,
-  // Pulled in from 5: at the old distance + old GLOBE_RADIUS the globe
-  // read as small in frame. Kept fov unchanged rather than widening it —
-  // a closer camera at the same fov enlarges the globe without the
-  // barrel-like edge distortion a much wider fov would introduce.
-  position: [0, 0, 4.4] as [number, number, number],
+  // Distance is a multiple of GLOBE_RADIUS, not a fixed literal, so the
+  // globe's on-screen scale stays correct if the radius ever changes.
+  // 1.8x radius (down from the old fixed 4.4, ~2.75x) is what pushes the
+  // globe from "distant object in a mostly-empty frame" to filling most
+  // of the viewport — cinematic framing deliberately lets the sphere
+  // bleed slightly past the top/bottom edge on typical desktop aspect
+  // ratios rather than shrinking it to fit fully inside frame.
+  position: [0, 0, GLOBE_RADIUS * 2.6] as [number, number, number],
 };
 
 /**
@@ -56,14 +69,9 @@ export const SCENE_FILL_LIGHT_POSITION: [number, number, number] = [-3.6, -1.6, 
 export const SCENE_FILL_LIGHT_INTENSITY = 0.65;
 
 /** Globe geometry, palette, and motion tuning — shared by every layer so
- *  there is one place to retune the look. */
-// Raised from 1.4: every other radius in this file (dots, markers,
-// atmosphere) is a *multiplier* of this constant, so bumping it alone
-// scales the whole globe — including all its overlays — proportionally,
-// rather than needing per-layer edits. Camera position and orbit-distance
-// bounds below are absolute world units, not multipliers, so those did
-// need their own adjustment to match.
-export const GLOBE_RADIUS = 1.6;
+ *  there is one place to retune the look. GLOBE_RADIUS itself now lives
+ *  near the top of this file (see CAMERA_CONFIG) since camera distance is
+ *  derived from it and needs it declared first. */
 
 // Kept modest on purpose: triangle count is not the bottleneck for this
 // design (see Atmosphere/DotLayer notes) but mobile GPUs still pay for
@@ -75,13 +83,12 @@ export const GLOBE_SEGMENTS = { width: 48, height: 48 } as const;
 // a fine mesh whose individual single-pixel edges wash out at a distance.
 export const WIREFRAME_DETAIL = 1;
 
-// Opacity cut roughly in half (0.8 -> 0.4) and line width thinned
-// (1.5 -> 1.15): this is the main fix for an incorrect glow hierarchy —
-// the wireframe is structural scaffolding, not the scene's focal point,
-// and at its old weight it visually competed with (and often beat) the
-// dots/markers/arcs that are supposed to be the actual content.
-export const WIREFRAME_OPACITY = 0.4;
-export const WIREFRAME_LINE_WIDTH = 1.15;
+// Cut further (0.4 -> 0.22) and thinned again (1.15 -> 0.85): the
+// wireframe is structural scaffolding, not the scene's focal point, and
+// should now read as a secondary holographic layer sitting behind the
+// dot field — never competing with it for attention.
+export const WIREFRAME_OPACITY = 0.22;
+export const WIREFRAME_LINE_WIDTH = 0.85;
 
 // Upper cap on how many baked land points to render (see
 // src/components/globe/data/landDots.ts + continentDots.ts) — deliberately
@@ -90,10 +97,10 @@ export const WIREFRAME_LINE_WIDTH = 1.15;
 // weaker devices. To raise the ceiling itself, bump CANDIDATE_COUNT in
 // scripts/generate-continent-dots.mjs and rerun it.
 export const DOT_COUNT = 8000;
-// Tightened from 0.045 — combined with the crisper sprite falloff in
+// Tightened again from 0.04 — combined with the crisper sprite falloff in
 // dotSprite.ts, this is what turns individually blurry, overlapping
 // smears into distinct, well-defined points at typical viewing distance.
-export const DOT_SIZE = 0.04;
+export const DOT_SIZE = 0.032;
 // Dots sit just outside the core surface so they read as sitting "on" it
 // rather than coincident with it (all four layers use depthWrite: false
 // and explicit renderOrder, so this isn't guarding against z-fighting).
@@ -134,32 +141,41 @@ export const DOT_HOT_RED_BOOST = 1.8;
 export const DOT_SHIMMER_AMOUNT = 0.18;
 export const DOT_SHIMMER_SPEED = 0.9; // rad/s
 
-// Pulled in from 1.1 — at that scale the shell was thick enough in
-// world-space to read as a solid purple layer wrapping the globe rather
-// than a thin holographic rim.
-export const ATMOSPHERE_SCALE = 1.06;
+// Derived from ATMOSPHERE_THICKNESS (declared with GLOBE_RADIUS up top)
+// instead of an independent literal — the mesh scale and the orbit
+// minDistance margin now agree on exactly where the shell's outer surface
+// sits by construction, rather than two numbers that have to be kept in
+// sync by hand.
+export const ATMOSPHERE_SCALE = (GLOBE_RADIUS + ATMOSPHERE_THICKNESS) / GLOBE_RADIUS;
 
 /** Atmosphere shader tuning — see Atmosphere.tsx. A dual-Fresnel term
  *  (soft wide halo + a much tighter, brighter limb highlight) rather than
  *  one blended gradient, so the rim reads as "crisp bright ring plus a
- *  separate soft glow" instead of one uniform falloff. */
-// Raised from 2.2: a low power spreads the soft term's falloff across
-// much of the visible disk, which combined with the shell's own
-// thickness was the main reason this read as a "thick shell" rather than
-// a rim concentrated near the true silhouette.
-export const ATMOSPHERE_SOFT_FRESNEL_POWER = 3.6;
-export const ATMOSPHERE_SHARP_FRESNEL_POWER = 9.0;
-// Lowered from 0.8: the soft term is the "fill" contribution across the
-// visible face; dialing it back and leaning on the sharp term (below)
-// for brightness is what shifts the balance from "glowing shell" to
-// "thin rim with a crisp highlight."
-export const ATMOSPHERE_SOFT_WEIGHT = 0.6;
-// Deliberately > 1: this term is squeezed through clamp() below, so it
-// doesn't raise peak brightness — it just lets the sharp term dominate
-// and reach that same clamped ceiling over a narrower angular band,
-// reading as "tighter/brighter" without actually exceeding the previous
-// peak alpha (see the clamp in the fragment shader itself).
-export const ATMOSPHERE_SHARP_WEIGHT = 1.6;
+ *  separate soft glow" instead of one uniform falloff.
+ *
+ *  Retuned for an "energy rim," not a "glass shell": both powers raised
+ *  sharply so the glow concentrates in a thin band right at the true
+ *  silhouette instead of washing across much of the visible disk (which
+ *  is what a sphere's curvature does to any Fresnel term wide/low-power
+ *  enough to stay bright well before the true edge). */
+// Raised from 3.6: still the wider of the two terms (it's what carries
+// the subtle purple transition band just inside the bright limb), but
+// tightened enough that it no longer reads as a face-wide wash.
+export const ATMOSPHERE_SOFT_FRESNEL_POWER = 6.5;
+// Raised from 9.0: this is the whole "extremely thin rim" requirement —
+// at this power the sharp term is only non-negligible within a few
+// degrees of the true silhouette, which is what makes the bright cyan
+// edge read as a hairline instead of a band.
+export const ATMOSPHERE_SHARP_FRESNEL_POWER = 20.0;
+// Lowered from 0.6: this is the purple transition layer now, not the
+// shell's main fill — kept subtle on purpose so it never competes with
+// the cyan edge for attention.
+export const ATMOSPHERE_SOFT_WEIGHT = 0.22;
+// Raised from 1.6: with the sharp term's power this high, its band is
+// already extremely narrow — a higher weight makes that hairline punch
+// through brighter (the "stronger silhouette glow" ask) without widening
+// it, since it's still squeezed through the same clamp() as before.
+export const ATMOSPHERE_SHARP_WEIGHT = 2.6;
 
 // Slow, small drift in the cyan/purple mix point over time — enough to
 // read as "alive," not an obviously animated color cycle.
@@ -183,14 +199,25 @@ export const ORBIT_ZOOM_SPEED = 0.6;
 // quick, confident settle rather than a long drifting float.
 export const ORBIT_DAMPING_FACTOR = 0.08;
 
-// Keeps the camera from crossing through the translucent shell on zoom-in
-// and from shrinking the globe to a speck on zoom-out. Both lowered
-// (2.6->2.05, 8->7) to track GLOBE_RADIUS's increase to 1.6 and to
-// actually let a zoom-in gesture get close to the globe rather than
-// stopping well short of it — min distance still clears the atmosphere
-// shell (radius 1.6 * ~1.06 ~= 1.7) with comfortable margin.
-export const ORBIT_MIN_DISTANCE = 2.05;
-export const ORBIT_MAX_DISTANCE = 7;
+// Both derived from GLOBE_RADIUS rather than picked as independent fixed
+// literals, so the zoom clamp always tracks the actual shell geometry
+// instead of two numbers that can silently drift out of sync with it:
+//
+//   minDistance = GLOBE_RADIUS + ATMOSPHERE_THICKNESS + CAMERA_MARGIN
+//
+// GLOBE_RADIUS + ATMOSPHERE_THICKNESS is exactly the atmosphere shell's
+// outer radius (see ATMOSPHERE_SCALE above); CAMERA_MARGIN is the only
+// free parameter — a small buffer so the near plane (0.1) never clips the
+// shell and pinch-zoom has a hair of room to decelerate into rather than
+// hitting a hard wall exactly at the surface. This is what lets zoom-in
+// stop "just outside the atmosphere" (close enough to inspect the globe)
+// without ever crossing into the mesh.
+const CAMERA_MARGIN = 0.15;
+export const ORBIT_MIN_DISTANCE = GLOBE_RADIUS + ATMOSPHERE_THICKNESS + CAMERA_MARGIN;
+// A multiple of GLOBE_RADIUS, not a fixed literal, for the same reason as
+// minDistance — kept at roughly the same zoomed-out feel as before
+// (was a fixed 7 against radius 1.6, a ~4.4x ratio).
+export const ORBIT_MAX_DISTANCE = GLOBE_RADIUS * 4.4;
 
 // Stops just short of the poles so the azimuth can't hit the gimbal
 // singularity at phi=0/π, which otherwise "snaps" the view — the likely
@@ -229,10 +256,24 @@ export const IDLE_RESUME_BLEND_DURATION = 0.7;
 export const GLOBE_COLORS = {
   core: "#050814",
   coreEmissive: "#0e7490",
-  wireframe: "#c084fc",
+  // Darkened from #c084fc and no longer the sharp/bright layer in the
+  // scene (see WIREFRAME_OPACITY/LINE_WIDTH below) — the wireframe reads
+  // as supporting structure now, with the dot field as the primary
+  // visual element.
+  wireframe: "#7c3aed",
   dots: "#22d3ee",
-  atmosphereInner: "#67e8f9",
+  // The atmosphere's near-invisible base tone at the center of the disk
+  // (alpha is ~0 there regardless — see Atmosphere.tsx's fragment shader
+  // — so this mostly just avoids a hue mismatch on the rare pixel that
+  // isn't fully zero).
+  atmosphereInner: "#0e2a3d",
+  // The subtle purple transition band just inside the bright edge —
+  // distinct from (and now used far more sparingly than) atmosphereEdge.
   atmosphereOuter: "#a855f7",
+  // The rim itself: a bright, saturated cyan distinct from the softer
+  // atmosphereInner tone previously used here — this is what the sharp
+  // Fresnel term (ATMOSPHERE_SHARP_*) actually renders at the silhouette.
+  atmosphereEdge: "#67f5ff",
   // Low red channel on purpose: additive blending pushes all-channel-hot
   // pixels toward white regardless of base hue, so the less headroom the
   // red channel has, the longer the result reads as cyan before clipping.

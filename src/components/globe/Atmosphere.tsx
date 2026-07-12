@@ -38,6 +38,7 @@ const vertexShader = /* glsl */ `
 const fragmentShader = /* glsl */ `
   uniform vec3 colorInner;
   uniform vec3 colorOuter;
+  uniform vec3 colorEdge;
   uniform float intensity;
   uniform float uTime;
 
@@ -48,28 +49,43 @@ const fragmentShader = /* glsl */ `
     vec3 viewDir = normalize(vViewPosition);
     float facing = abs(dot(vNormal, viewDir));
 
-    // Two Fresnel terms, not one: a wide soft falloff (the halo) plus a
-    // much tighter one (the crisp bright limb) — two visually distinct
-    // effects layered together, instead of a single blended gradient.
+    // Two Fresnel terms, not one: a wide-ish soft falloff (a subtle
+    // purple transition band just inside the true edge) plus a much
+    // tighter one (the bright cyan hairline right at the silhouette) —
+    // two visually distinct effects layered together, instead of a
+    // single blended gradient. Both powers are high enough that neither
+    // term is meaningfully non-zero until close to facing = 0: this is
+    // what keeps the whole effect a thin rim instead of a glow that
+    // washes across the visible face of the sphere.
     float fresnelSoft = pow(1.0 - facing, ${ATMOSPHERE_SOFT_FRESNEL_POWER.toFixed(2)});
     float fresnelSharp = pow(1.0 - facing, ${ATMOSPHERE_SHARP_FRESNEL_POWER.toFixed(2)});
 
-    // Slow drift in the cyan/purple mix point — a static gradient reads
-    // as a fixed painted material; nudging it over time is what makes
-    // the shell feel like it's actually alive.
+    // Slow drift in the transition band's mix point — a static gradient
+    // reads as a fixed painted material; nudging it over time is what
+    // makes the rim feel like energy rather than glass.
     float shift = ${ATMOSPHERE_COLOR_SHIFT_AMOUNT.toFixed(4)} * sin(uTime * ${ATMOSPHERE_COLOR_SHIFT_SPEED.toFixed(4)});
+
+    // Layered, not a single lerp: start from the (almost never visible —
+    // see glowShape below) inner tone, blend in the subtle purple
+    // transition across the soft term's band, then lay the bright cyan
+    // edge on top driven by the much narrower sharp term. This ordering
+    // is what puts cyan at the true silhouette and purple only in a thin
+    // band just inside it, instead of the reverse.
     vec3 color = mix(colorInner, colorOuter, clamp(fresnelSoft + shift, 0.0, 1.0));
+    color = mix(color, colorEdge, clamp(fresnelSharp, 0.0, 1.0));
 
     // Subtle overall shimmer, its own independent frequency from the
     // color-shift drift above so the two never lock into one visible
     // combined pulse — small enough to read as "alive," not a strobe.
     float shimmer = 1.0 + ${ATMOSPHERE_SHIMMER_AMOUNT.toFixed(4)} * sin(uTime * ${ATMOSPHERE_SHIMMER_SPEED.toFixed(4)});
 
-    // Clamped to 1.0 *before* the shimmer/intensity multiply: the sharp
-    // term's weight is deliberately > 1 so it dominates and reaches this
-    // same ceiling over a narrower angular band (reads tighter/brighter)
-    // without the peak itself ever exceeding what this shell already
-    // topped out at — the guard against an "unrealistic bloom explosion."
+    // Clamped to 1.0 *before* the shimmer/intensity multiply. At
+    // facing = 1 (dead center of the visible disk) both Fresnel terms are
+    // exactly 0, so glowShape — and therefore alpha — is exactly 0: the
+    // center is genuinely invisible, not just dim. The sharp term's much
+    // higher weight is what lets it dominate and punch through to this
+    // same ceiling over its far narrower angular band, reading as a
+    // bright hairline rather than a wide glow.
     float glowShape = clamp(fresnelSoft * ${ATMOSPHERE_SOFT_WEIGHT.toFixed(2)} + fresnelSharp * ${ATMOSPHERE_SHARP_WEIGHT.toFixed(2)}, 0.0, 1.0);
 
     gl_FragColor = vec4(color, glowShape * shimmer * intensity);
@@ -90,10 +106,12 @@ export default function Atmosphere() {
         uniforms: {
           colorInner: { value: new THREE.Color(GLOBE_COLORS.atmosphereInner) },
           colorOuter: { value: new THREE.Color(GLOBE_COLORS.atmosphereOuter) },
-          // Lowered from 0.85 alongside ATMOSPHERE_SCALE/SOFT_WEIGHT in
-          // constants.ts — together these are what turn a thick, solid-
-          // reading purple shell into a thin holographic rim.
-          intensity: { value: 0.78 },
+          colorEdge: { value: new THREE.Color(GLOBE_COLORS.atmosphereEdge) },
+          // Raised from 0.78: coverage area shrank a lot (see the far
+          // higher Fresnel powers in constants.ts), so the rim needs more
+          // peak brightness to read as energetic rather than fainter
+          // overall — this is what keeps "thin" from also meaning "weak."
+          intensity: { value: 0.95 },
           uTime: timeUniform,
         },
         vertexShader,
