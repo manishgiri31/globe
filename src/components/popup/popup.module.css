@@ -1,0 +1,283 @@
+/*
+ * Positioning + entrance/exit motion. Split from the glass styling below
+ * so the transform composition (anchor offset × direction offset × scale)
+ * stays legible — each concern is one CSS custom property.
+ */
+.panel {
+  --offset-x: -50%;
+  --offset-y: calc(-100% - 20px);
+  --enter-from-y: 10px;
+  --exit-to-y: 8px;
+
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 32px));
+  will-change: transform, opacity;
+}
+
+.panel[data-horizontal="left"] {
+  --offset-x: 0%;
+}
+.panel[data-horizontal="right"] {
+  --offset-x: -100%;
+}
+.panel[data-vertical="below"] {
+  --offset-y: 20px;
+  --enter-from-y: -10px;
+  --exit-to-y: -8px;
+}
+
+@media (max-width: 480px) {
+  .panel {
+    max-width: calc(100vw - 24px);
+  }
+}
+
+/*
+ * Both open and close are keyframe animations, not transitions — and
+ * deliberately NOT a mix of the two. Transitions only play between an
+ * old and a new *painted* value, so they silently no-op the moment an
+ * element is first inserted (exactly when a popup opens: displayed goes
+ * null -> marker, mounting a brand new DOM node). Animations don't have
+ * that requirement. They also turned out not to mix reliably with each
+ * other here: an early version used animation for open + transition for
+ * close, and closing snapped instantly instead of easing — swapping
+ * `animation` for `none` and changing several properties in the same
+ * style recalculation doesn't reliably hand off to a transition's "old
+ * value" the way a plain property change does. Two explicit keyframe
+ * animations, each with its own hardcoded from/to, sidesteps that
+ * ambiguity entirely: popupClose's `from` is written to exactly match
+ * popupOpen's resting `to`, so the handoff is deterministic instead of
+ * inferred.
+ *
+ * animation-delay on the open keyframes (90ms) is also the entire
+ * mechanism for "marker glow leads, popup follows": the marker's own
+ * click-glow (Marker.tsx, MARKER_CLICK_SCALE_BOOST/OPACITY_BOOST,
+ * decaying at MARKER_CLICK_DECAY_RATE) starts instantly on click with
+ * zero delay, so for this first ~90ms only the marker is visibly
+ * reacting — the popup is held at its pre-animation (invisible) state by
+ * fill-mode "both" during the delay. No JS timer, no extra React state,
+ * no extra render: purely a CSS property.
+ *
+ * Switching between two already-selected markers never replays either
+ * animation: data-phase stays "open" the whole time a switch happens
+ * (see Popup.tsx), so this rule's declared animation never changes and
+ * the browser has nothing to restart.
+ */
+.panel[data-phase="open"] {
+  animation: popupOpen 260ms cubic-bezier(0.16, 1, 0.3, 1) 90ms both;
+}
+
+@keyframes popupOpen {
+  from {
+    opacity: 0;
+    transform: translate(var(--offset-x), var(--offset-y)) translateY(var(--enter-from-y)) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate(var(--offset-x), var(--offset-y)) scale(1);
+  }
+}
+
+.panel[data-phase="closing"] {
+  animation: popupClose 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes popupClose {
+  from {
+    opacity: 1;
+    transform: translate(var(--offset-x), var(--offset-y)) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(var(--offset-x), var(--offset-y)) translateY(var(--exit-to-y)) scale(0.96);
+  }
+}
+
+/*
+ * Glassmorphism. Layered rather than a single translucent fill: a soft
+ * top-left color wash (cyan → purple, echoing the globe's own palette),
+ * an inner top highlight (light "catching" the glass edge), a hairline
+ * border, and a two-tier shadow (a normal drop shadow for depth, plus a
+ * soft colored glow) — a flat bg-white/10 + blur + rounded-lg reads as a
+ * generic Tailwind card; this doesn't.
+ */
+.content {
+  position: relative;
+  border-radius: 22px;
+  padding: 16px 20px 18px;
+  background:
+    radial-gradient(120% 100% at 0% 0%, rgba(34, 211, 238, 0.14), transparent 55%),
+    radial-gradient(120% 100% at 100% 100%, rgba(168, 85, 247, 0.12), transparent 55%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02) 40%),
+    rgba(8, 12, 24, 0.6);
+  backdrop-filter: blur(26px) saturate(160%);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.04),
+    0 0 0 1px rgba(34, 211, 238, 0.05),
+    0 24px 60px -16px rgba(0, 0, 0, 0.6),
+    0 0 36px -6px rgba(34, 211, 238, 0.22),
+    0 0 64px -16px rgba(168, 85, 247, 0.22);
+  overflow: hidden;
+  isolation: isolate;
+  pointer-events: auto;
+}
+
+.content::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.12), transparent 45%);
+  mix-blend-mode: overlay;
+  pointer-events: none;
+}
+
+.closeButton {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+.closeButton:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.95);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+/* Content — a fresh keyframe run every time PopupContent remounts under a
+ * new key (marker id), giving the data swap its own quick "settle" beat
+ * distinct from the panel's own open/close transition. */
+.body {
+  animation: contentIn 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes contentIn {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+  padding-right: 22px;
+}
+
+.location {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: rgba(255, 255, 255, 0.96);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.statusBadge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(34, 211, 238, 0.12);
+  border: 1px solid rgba(34, 211, 238, 0.25);
+  color: #7ff3ff;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.statusDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #22d3ee;
+  box-shadow: 0 0 6px 1px rgba(34, 211, 238, 0.9);
+  animation: statusPulse 1.8s ease-in-out infinite;
+}
+
+@keyframes statusPulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.5;
+    transform: scale(0.75);
+  }
+}
+
+.statsRow {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.stat {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.statLabel {
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.statValue {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.statDivider {
+  width: 1px;
+  align-self: stretch;
+  background: linear-gradient(180deg, transparent, rgba(255, 255, 255, 0.14), transparent);
+}
+
+@media (max-width: 480px) {
+  .content {
+    padding: 15px 16px 16px;
+  }
+  .location {
+    font-size: 16px;
+  }
+  .closeButton {
+    width: 36px;
+    height: 36px;
+  }
+}
