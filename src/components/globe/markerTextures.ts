@@ -49,6 +49,38 @@ export function createMarkerGlowTexture(): THREE.Texture {
 }
 
 /**
+ * A large, very soft, dim aura — no hot center at all, just a wide,
+ * low-peak falloff — layered behind createMarkerGlowTexture's sprite
+ * (see Marker.tsx) at a bigger scale. Splitting this out from the core
+ * texture is what makes "glowing core" and "outer halo" read as two
+ * distinct, independently-animatable layers (the halo breathes on its
+ * own slower cycle in Marker.tsx) instead of one fixed gradient.
+ */
+export function createMarkerHaloTexture(): THREE.Texture {
+  const size = 128;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return new THREE.Texture();
+
+  const c = size / 2;
+  const gradient = ctx.createRadialGradient(c, c, 0, c, c, c);
+  gradient.addColorStop(0, "rgba(255,255,255,0.4)");
+  gradient.addColorStop(0.35, "rgba(255,255,255,0.22)");
+  gradient.addColorStop(0.65, "rgba(255,255,255,0.1)");
+  gradient.addColorStop(1, "rgba(255,255,255,0)");
+
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, size, size);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/**
  * A soft annular band — bright mid-radius, transparent at both the inner
  * and outer edge — for the expanding ripple ring. Kept as a texture on a
  * plain plane rather than THREE.RingGeometry so the edges stay soft

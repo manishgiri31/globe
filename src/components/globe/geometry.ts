@@ -1,11 +1,5 @@
 import * as THREE from "three";
-import {
-  DOT_COUNT,
-  DOT_LAYER_RADIUS_SCALE,
-  GLOBE_RADIUS,
-  GLOBE_SEGMENTS,
-  WIREFRAME_DETAIL,
-} from "@/lib/constants";
+import { GLOBE_RADIUS, GLOBE_SEGMENTS, WIREFRAME_DETAIL } from "@/lib/constants";
 
 /**
  * Geometry singletons, created once at module load and shared by every
@@ -39,30 +33,6 @@ for (let i = 0; i < edgePositions.length; i += 3) {
   wireframeEdgePoints.push([edgePositions[i]!, edgePositions[i + 1]!, edgePositions[i + 2]!]);
 }
 
-function fibonacciSpherePositions(count: number, radius: number): Float32Array {
-  const positions = new Float32Array(count * 3);
-  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-
-  for (let i = 0; i < count; i++) {
-    const y = 1 - (i / (count - 1)) * 2;
-    const ringRadius = Math.sqrt(Math.max(0, 1 - y * y));
-    const theta = goldenAngle * i;
-
-    positions[i * 3] = Math.cos(theta) * ringRadius * radius;
-    positions[i * 3 + 1] = y * radius;
-    positions[i * 3 + 2] = Math.sin(theta) * ringRadius * radius;
-  }
-
-  return positions;
-}
-
-// A deterministic, evenly-distributed point cloud (procedural placement,
-// no imagery of any kind) rendered later as a single Points draw call.
-export const dotGeometry = new THREE.BufferGeometry();
-dotGeometry.setAttribute(
-  "position",
-  new THREE.BufferAttribute(
-    fibonacciSpherePositions(DOT_COUNT, GLOBE_RADIUS * DOT_LAYER_RADIUS_SCALE),
-    3
-  )
-);
+// Continent-shaped dot placement (baked land/ocean data, InstancedMesh)
+// lives in ./continentDots.ts + ./data/landDots.ts, not here — this file
+// stays limited to the two shared, non-geographic shell geometries above.

@@ -20,12 +20,19 @@ import {
   MARKER_FADE_START,
   MARKER_FLOAT_AMPLITUDE,
   MARKER_FLOAT_SPEED,
+  MARKER_HALO_BREATH_AMPLITUDE,
+  MARKER_HALO_BREATH_SPEED,
+  MARKER_HALO_OPACITY,
+  MARKER_HALO_SCALE,
   MARKER_HIDE_THRESHOLD,
   MARKER_HOVER_EASE_RATE,
   MARKER_HOVER_OPACITY_BOOST,
   MARKER_HOVER_SCALE_BOOST,
   MARKER_PULSE_AMPLITUDE,
   MARKER_PULSE_SPEED,
+  MARKER_SELECT_EASE_RATE,
+  MARKER_SELECT_OPACITY_BOOST,
+  MARKER_SELECT_SCALE_BOOST,
 } from "@/lib/constants";
 
 interface MarkerProps {
@@ -38,18 +45,32 @@ interface MarkerProps {
   phaseOffset: number;
   /** Shared across every marker — see MarkerLayer, created exactly once. */
   glowTexture: THREE.Texture;
+  /** Shared across every marker, same lifecycle as glowTexture. */
+  haloTexture: THREE.Texture;
   /** GlobeGroup's own group, read for its current rotation.y each frame
    *  (see computeHorizonFade) — not touched, only read. */
   rotationGroupRef: MutableRefObject<THREE.Group | null>;
 }
 
 /**
- * One clickable city marker: a single additively-blended sprite (core +
- * halo baked into one gradient texture — see markerTextures.ts) whose
- * scale and material.opacity are the only things animated, all from
- * refs mutated inside useFrame. No React state, no per-frame allocation:
- * every quantity below is either a primitive number or a mutation of an
- * object (sprite.scale, sprite.position, material) that already exists.
+ * One clickable city marker, built from two additively-blended sprites
+ * sharing a group: a tight "core" (createMarkerGlowTexture) and a larger,
+ * dimmer "halo" (createMarkerHaloTexture) breathing on its own slower
+ * cycle — splitting them is what makes the two read as independently
+ * alive instead of one shape scaling uniformly. The instanced ripple ring
+ * around each marker lives in MarkerLayer.tsx, not here.
+ *
+ * Every animated quantity (scale, opacity, position) is a ref mutated
+ * inside useFrame — no React state, no per-frame allocation. Four
+ * largely-independent "amounts" are eased/decayed per frame and then
+ * combined into the core sprite's final scale/opacity:
+ *   - hoverAmountRef:     eases toward 1 while the pointer is over it
+ *   - clickPulseRef:      jumps to 1 on click, decays away (~400ms) —
+ *                         the instant "tap" feedback
+ *   - selectionAmountRef: eases toward 1 for as long as this marker is
+ *                         PopupState's selectedMarker — sustained, unlike
+ *                         the click pulse, and independent of hover
+ *   - pulse/breathe:      the pre-existing idle "alive" cycles
  */
 export default function Marker({
   data,
@@ -57,14 +78,17 @@ export default function Marker({
   quaternion,
   phaseOffset,
   glowTexture,
+  haloTexture,
   rotationGroupRef,
 }: MarkerProps) {
   const spriteRef = useRef<THREE.Sprite>(null);
+  const haloSpriteRef = useRef<THREE.Sprite>(null);
   const hoverTargetRef = useRef(0);
   const hoverAmountRef = useRef(0);
   const clickPulseRef = useRef(0);
+  const selectionAmountRef = useRef(0);
   const { camera, size } = useThree();
-  const { select } = usePopupState();
+  const { select, selectedMarker } = usePopupState();
 
   // Direction from globe center through this marker, in the group's local
   // (unrotated) space — the input computeHorizonFade rotates by the
@@ -85,13 +109,32 @@ export default function Marker({
     [glowTexture]
   );
 
+  const haloMaterial = useMemo(
+    () =>
+      new THREE.SpriteMaterial({
+        map: haloTexture,
+        color: GLOBE_COLORS.marker,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: false,
+        opacity: MARKER_HALO_OPACITY,
+      }),
+    [haloTexture]
+  );
+
   useFrame((state, delta) => {
     const sprite = spriteRef.current;
+    const haloSprite = haloSpriteRef.current;
     const rotationGroup = rotationGroupRef.current;
-    if (!sprite || !rotationGroup) return;
+    if (!sprite || !haloSprite || !rotationGroup) return;
 
     hoverAmountRef.current += (hoverTargetRef.current - hoverAmountRef.current) * Math.min(delta * MARKER_HOVER_EASE_RATE, 1);
     clickPulseRef.current = Math.max(0, clickPulseRef.current - delta * MARKER_CLICK_DECAY_RATE);
+
+    const isSelected = selectedMarker?.id === data.id;
+    selectionAmountRef.current +=
+      ((isSelected ? 1 : 0) - selectionAmountRef.current) * Math.min(delta * MARKER_SELECT_EASE_RATE, 1);
 
     const fade = computeHorizonFade(
       localNormal,
@@ -103,17 +146,24 @@ export default function Marker({
 
     if (fade < MARKER_HIDE_THRESHOLD) {
       sprite.visible = false;
+      haloSprite.visible = false;
       return;
     }
     sprite.visible = true;
+    haloSprite.visible = true;
 
     const elapsed = state.clock.elapsedTime;
     const pulse = 1 + MARKER_PULSE_AMPLITUDE * Math.sin(elapsed * MARKER_PULSE_SPEED + phaseOffset);
     // Local +Z is the outward direction post-quaternion — a tiny bob along it.
-    sprite.position.z = MARKER_FLOAT_AMPLITUDE * Math.sin(elapsed * MARKER_FLOAT_SPEED + phaseOffset * 1.3);
+    const floatZ = MARKER_FLOAT_AMPLITUDE * Math.sin(elapsed * MARKER_FLOAT_SPEED + phaseOffset * 1.3);
+    sprite.position.z = floatZ;
+    haloSprite.position.z = floatZ;
 
     const scaleBoost =
-      1 + hoverAmountRef.current * MARKER_HOVER_SCALE_BOOST + clickPulseRef.current * MARKER_CLICK_SCALE_BOOST;
+      1 +
+      hoverAmountRef.current * MARKER_HOVER_SCALE_BOOST +
+      clickPulseRef.current * MARKER_CLICK_SCALE_BOOST +
+      selectionAmountRef.current * MARKER_SELECT_SCALE_BOOST;
     sprite.scale.setScalar(MARKER_BASE_SCALE * pulse * scaleBoost);
 
     // A separate, slower brightness-only breathing cycle — deliberately
@@ -126,11 +176,28 @@ export default function Marker({
       breathe *
       (MARKER_BASE_OPACITY +
         hoverAmountRef.current * MARKER_HOVER_OPACITY_BOOST +
-        clickPulseRef.current * MARKER_CLICK_OPACITY_BOOST);
+        clickPulseRef.current * MARKER_CLICK_OPACITY_BOOST +
+        selectionAmountRef.current * MARKER_SELECT_OPACITY_BOOST);
+
+    // Halo: its own breathing cycle (slower, own phase multiplier) plus a
+    // share of the same hover/selection boosts, scaled down — it should
+    // read as reacting alongside the core, not just as a bigger copy of it.
+    const haloBreathe =
+      1 + MARKER_HALO_BREATH_AMPLITUDE * Math.sin(elapsed * MARKER_HALO_BREATH_SPEED + phaseOffset * 0.5);
+    const haloScaleBoost =
+      1 +
+      hoverAmountRef.current * MARKER_HOVER_SCALE_BOOST * 0.5 +
+      selectionAmountRef.current * MARKER_SELECT_SCALE_BOOST * 0.6;
+    haloSprite.scale.setScalar(MARKER_BASE_SCALE * MARKER_HALO_SCALE * haloBreathe * haloScaleBoost);
+    haloMaterial.opacity =
+      fade *
+      MARKER_HALO_OPACITY *
+      (1 + hoverAmountRef.current * 0.3 + selectionAmountRef.current * 0.5);
   });
 
   return (
     <group position={position} quaternion={quaternion}>
+      <sprite ref={haloSpriteRef} material={haloMaterial} renderOrder={4} />
       <sprite
         ref={spriteRef}
         material={material}

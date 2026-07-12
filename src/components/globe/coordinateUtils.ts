@@ -69,6 +69,29 @@ export function computeHorizonFade(
   return t * t * (3 - 2 * t); // smoothstep
 }
 
+/**
+ * Spherical linear interpolation between two arbitrary-length vectors:
+ * interpolates direction along the great-circle arc between them and
+ * magnitude linearly, rather than a straight (chord) lerp that would cut
+ * through the sphere's interior. Setup-time only (arc sampling in
+ * arcData.ts) — allocates freely, like latLonToVector3 above.
+ */
+export function slerpOnSphere(a: THREE.Vector3, b: THREE.Vector3, t: number): THREE.Vector3 {
+  const aLen = a.length();
+  const bLen = b.length();
+  const aDir = a.clone().normalize();
+  const bDir = b.clone().normalize();
+
+  const dot = THREE.MathUtils.clamp(aDir.dot(bDir), -1, 1);
+  const theta = Math.acos(dot) * t;
+
+  const relative = bDir.addScaledVector(aDir, -dot);
+  if (relative.lengthSq() > 1e-10) relative.normalize();
+
+  const direction = aDir.multiplyScalar(Math.cos(theta)).addScaledVector(relative, Math.sin(theta));
+  return direction.multiplyScalar(aLen + (bLen - aLen) * t);
+}
+
 export interface PopupPlacement {
   vertical: "above" | "below";
   horizontal: "left" | "center" | "right";
@@ -79,8 +102,13 @@ export interface PopupPlacement {
 // enough that a fixed-fraction threshold (which ignores viewport size
 // entirely) can't let the panel clip on a narrow phone screen the way it
 // did before this accounted for actual pixel geometry.
+//
+// Height raised from 180 to 320 for the thumbnail + CTA button added to
+// PopupContent.tsx's card — a taller estimate makes the "should this
+// open below instead of above" check trigger sooner, which is the safe
+// direction to be wrong in (a little extra headroom vs. an actual clip).
 const ESTIMATED_PANEL_WIDTH = 320;
-const ESTIMATED_PANEL_HEIGHT = 180;
+const ESTIMATED_PANEL_HEIGHT = 320;
 const VIEWPORT_MARGIN = 16;
 
 /**

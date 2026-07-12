@@ -8,6 +8,7 @@ import Globe from "./Globe";
 import Wireframe from "./Wireframe";
 import DotLayer from "./DotLayer";
 import Atmosphere from "./Atmosphere";
+import ArcLayer from "./ArcLayer";
 import MarkerLayer from "./MarkerLayer";
 import {
   IDLE_ROTATE_SPEED,
@@ -23,7 +24,8 @@ interface GlobeGroupProps {
 }
 
 /**
- * Composes the four globe layers plus the marker system, and drives idle
+ * Composes the four globe layers, the connection-arc network, and the
+ * marker system, and drives idle
  * rotation directly — OrbitControls' own autoRotate is disabled (see
  * GlobeControls), because its frame-counted formula ties rotation speed
  * to display refresh rate. This uses useFrame's real `delta` instead, so
@@ -68,6 +70,7 @@ export default function GlobeGroup({ interactingRef, lastInteractionEndRef }: Gl
       <Wireframe />
       <DotLayer />
       <Atmosphere />
+      <ArcLayer />
       <MarkerLayer rotationGroupRef={groupRef} />
     </group>
   );

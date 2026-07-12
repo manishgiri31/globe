@@ -2,7 +2,7 @@
 
 import { Line } from "@react-three/drei";
 import { wireframeEdgePoints } from "./geometry";
-import { GLOBE_COLORS } from "@/lib/constants";
+import { GLOBE_COLORS, WIREFRAME_LINE_WIDTH, WIREFRAME_OPACITY } from "@/lib/constants";
 
 /**
  * Purple neon geodesic overlay. Built on an icosahedron's unique edges
@@ -16,6 +16,11 @@ import { GLOBE_COLORS } from "@/lib/constants";
  * layer read as "neon" instead of scattered noise. `<Line>` memoizes its
  * own LineMaterial/LineGeometry internally, matching the create-once
  * pattern used by every other layer's material.
+ *
+ * Deliberately dim (see WIREFRAME_OPACITY) relative to the dots/markers/
+ * arcs: this is structural scaffolding establishing the sphere's geodesic
+ * shape, not the scene's focal content — it should read as present but
+ * secondary, not compete with the layers that are the actual "data."
  */
 export default function Wireframe() {
   return (
@@ -23,9 +28,9 @@ export default function Wireframe() {
       points={wireframeEdgePoints}
       segments
       color={GLOBE_COLORS.wireframe}
-      lineWidth={1.5}
+      lineWidth={WIREFRAME_LINE_WIDTH}
       transparent
-      opacity={0.8}
+      opacity={WIREFRAME_OPACITY}
       depthWrite={false}
       toneMapped={false}
       renderOrder={1}

@@ -19,8 +19,14 @@ export default function Globe() {
         emissiveIntensity: 0.18,
         roughness: 0.35,
         metalness: 0.15,
-        clearcoat: 0.6,
-        clearcoatRoughness: 0.25,
+        // Clearcoat raised slightly and its own roughness lowered
+        // (0.6/0.25 -> 0.72/0.16): a tighter, glossier topcoat is what
+        // turns the retuned key light (see SCENE_KEY_LIGHT_* in
+        // constants.ts) into a small, crisp specular highlight instead of
+        // a broad soft sheen — the actual mechanism behind "reflections"
+        // reading as premium glass rather than matte plastic.
+        clearcoat: 0.72,
+        clearcoatRoughness: 0.16,
         transparent: true,
         opacity: 0.92,
         // The wireframe/dot/atmosphere shells sit only fractionally

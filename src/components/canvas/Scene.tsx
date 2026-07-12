@@ -3,9 +3,21 @@
 import { useRef } from "react";
 import { Canvas } from "@react-three/fiber";
 import { PerspectiveCamera } from "@react-three/drei";
-import { CAMERA_CONFIG, SCENE_BACKGROUND_COLOR } from "@/lib/constants";
+import {
+  CAMERA_CONFIG,
+  SCENE_AMBIENT_COLOR,
+  SCENE_AMBIENT_INTENSITY,
+  SCENE_BACKGROUND_COLOR,
+  SCENE_FILL_LIGHT_COLOR,
+  SCENE_FILL_LIGHT_INTENSITY,
+  SCENE_FILL_LIGHT_POSITION,
+  SCENE_KEY_LIGHT_COLOR,
+  SCENE_KEY_LIGHT_INTENSITY,
+  SCENE_KEY_LIGHT_POSITION,
+} from "@/lib/constants";
 import GlobeGroup from "@/components/globe/GlobeGroup";
 import GlobeControls from "@/components/canvas/GlobeControls";
+import Starfield from "@/components/canvas/Starfield";
 import { PopupProvider } from "@/components/popup/PopupState";
 
 /**
@@ -38,9 +50,24 @@ export default function Scene() {
             far={CAMERA_CONFIG.far}
             position={CAMERA_CONFIG.position}
           />
-          <ambientLight intensity={0.35} color="#1e2340" />
-          <pointLight position={[3, 2, 4]} intensity={1.4} color="#22d3ee" />
-          <pointLight position={[-4, -2, -3]} intensity={0.9} color="#a855f7" />
+          {/* Key + fill + ambient — exactly three lights, no more (see
+              constants.ts for the full reasoning behind each). No light
+              here sets castShadow and this Canvas never sets `shadows`:
+              with one lit object and nothing to catch a shadow, a
+              shadow-map pass would be pure added GPU cost for nothing
+              visible. */}
+          <ambientLight intensity={SCENE_AMBIENT_INTENSITY} color={SCENE_AMBIENT_COLOR} />
+          <pointLight
+            position={SCENE_KEY_LIGHT_POSITION}
+            intensity={SCENE_KEY_LIGHT_INTENSITY}
+            color={SCENE_KEY_LIGHT_COLOR}
+          />
+          <pointLight
+            position={SCENE_FILL_LIGHT_POSITION}
+            intensity={SCENE_FILL_LIGHT_INTENSITY}
+            color={SCENE_FILL_LIGHT_COLOR}
+          />
+          <Starfield />
           <GlobeGroup interactingRef={interactingRef} lastInteractionEndRef={lastInteractionEndRef} />
           <GlobeControls interactingRef={interactingRef} lastInteractionEndRef={lastInteractionEndRef} />
         </Canvas>

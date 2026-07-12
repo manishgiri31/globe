@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { MARKER_DATA } from "@/lib/markerData";
 import type { MarkerDatum } from "@/lib/markerData";
 import { computeHorizonFade, latLonToVector3, outwardQuaternion } from "./coordinateUtils";
-import { createMarkerGlowTexture, createRippleRingTexture } from "./markerTextures";
+import { createMarkerGlowTexture, createMarkerHaloTexture, createRippleRingTexture } from "./markerTextures";
 import Marker from "./Marker";
 import Popup from "@/components/popup/Popup";
 import { usePopupState } from "@/components/popup/PopupState";
@@ -18,6 +18,7 @@ import {
   MARKER_FADE_START,
   MARKER_HIDE_THRESHOLD,
   MARKER_RADIUS_SCALE,
+  MARKER_SELECT_RING_BOOST,
   POPUP_ANCHOR_EASE_RATE,
   RIPPLE_CYCLE_DURATION,
   RIPPLE_END_SCALE,
@@ -72,6 +73,7 @@ export default function MarkerLayer({ rotationGroupRef }: MarkerLayerProps) {
   const { selectedMarker, close } = usePopupState();
 
   const glowTexture = useMemo(() => createMarkerGlowTexture(), []);
+  const haloTexture = useMemo(() => createMarkerHaloTexture(), []);
   const ringTexture = useMemo(() => createRippleRingTexture(), []);
 
   const ringMaterial = useMemo(
@@ -146,7 +148,15 @@ export default function MarkerLayer({ rotationGroupRef }: MarkerLayerProps) {
       _scratchMatrix.compose(marker.position, marker.quaternion, _scratchScale);
       rings.setMatrixAt(i, _scratchMatrix);
 
-      _scratchColor.set(GLOBE_COLORS.marker).multiplyScalar(ringFade * fade * RIPPLE_MAX_BRIGHTNESS);
+      // The selected marker's ring reads brighter — a sustained cue that
+      // survives even if the marker sprite itself is dim from the
+      // horizon fade, mirroring the same selectionAmount boost Marker.tsx
+      // applies to the sprite (see MARKER_SELECT_RING_BOOST).
+      const ringBrightness =
+        selectedMarker && marker.data.id === selectedMarker.id
+          ? RIPPLE_MAX_BRIGHTNESS * MARKER_SELECT_RING_BOOST
+          : RIPPLE_MAX_BRIGHTNESS;
+      _scratchColor.set(GLOBE_COLORS.marker).multiplyScalar(ringFade * fade * ringBrightness);
       rings.setColorAt(i, _scratchColor);
     }
 
@@ -175,6 +185,7 @@ export default function MarkerLayer({ rotationGroupRef }: MarkerLayerProps) {
           quaternion={marker.quaternion}
           phaseOffset={marker.phaseOffset}
           glowTexture={glowTexture}
+          haloTexture={haloTexture}
           rotationGroupRef={rotationGroupRef}
         />
       ))}
